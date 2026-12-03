@@ -19,6 +19,11 @@
  *   L laser on/off   B beep   S status stream on/off   C calibrate
  *   T laser alignment test   D arm/disarm (also the blue button)
  *   M mute/unmute buzzer (for quiet testing)   H help
+ *
+ * Web API (through the ESP32 on USART1, full list in docs/protocol.md):
+ *   ESP32 sends  "REQ,<id>,<CMD>[,<arg>]"   e.g. REQ,17,ARM   REQ,18,LASER,0
+ *   we answer    "RES,<id>,OK,<key=value...>"  or  "RES,<id>,ERR,<CODE>,<key=value...>"
+ *   and push     "STAT,..." every 1 s, "EVT,..." on events, "LOG,..." when LOG is on.
  */
 #include "app.h"
 #include <stdio.h>
@@ -85,15 +90,49 @@ static uint32_t beepUntil, tSample, tStatus, tEsp;
 
 static char     espLine[64];        /* line buffer for data coming from ESP32     */
 static uint8_t  espLen;
+static uint8_t  statNow;            /* 1 = send a STAT line to the ESP32 right away */
+
+static int      testOn, testOff, testSpan;  /* results of the last laser test     */
+
+static uint8_t  logToEsp;           /* 1 = copy every printed line to the ESP32    */
+static char     logLine[100];       /* the line being printed right now           */
+static uint8_t  logLen;
+
+/* Bytes from the ESP32 are caught by an interrupt into this ring buffer,
+ * so nothing is lost while the main loop is busy (HAL_Delay, long prints).
+ * The interrupt writes at espHead, App_Loop reads at espTail. */
+#define ESP_RX_SIZE 256
+static volatile uint8_t  espRx[ESP_RX_SIZE];
+static volatile uint16_t espHead, espTail;
 
 /* ------------------------------------------------------------------ */
 /* printf -> USART2 (ST-Link virtual COM port)                        */
 /* CubeIDE's syscalls.c calls __io_putchar() for every printed char.  */
+/* When LOG is on, each finished line is also sent to the ESP32 as    */
+/* "LOG,<text>" so the web can show the same output as Tera Term.     */
 /* ------------------------------------------------------------------ */
+static void Log_Flush(void)
+{
+    if (logLen == 0) return;                    /* skip empty lines */
+    HAL_UART_Transmit(&huart1, (uint8_t *)"LOG,", 4, 10);
+    HAL_UART_Transmit(&huart1, (uint8_t *)logLine, logLen, 50);
+    HAL_UART_Transmit(&huart1, (uint8_t *)"\n", 1, 10);
+    logLen = 0;
+}
+
 int __io_putchar(int ch)
 {
     uint8_t c = (uint8_t)ch;
     HAL_UART_Transmit(&huart2, &c, 1, 10);
+
+    if (logToEsp) {
+        if (c == '\n') {
+            Log_Flush();
+        } else if (c != '\r') {
+            logLine[logLen++] = (char)c;
+            if (logLen >= sizeof logLine) Log_Flush();   /* very long line: send in pieces */
+        }
+    }
     return ch;
 }
 
@@ -170,8 +209,9 @@ static void Calibrate(void)
 }
 
 /* Alignment test - the ONLY time the laser turns off, and only when you press T.
- * Measures laser ON vs OFF and sets the thresholds from the real difference. */
-static void Laser_Test(void)
+ * Measures laser ON vs OFF and sets the thresholds from the real difference.
+ * Returns 1 = GOOD, 0 = BAD. Results stay in testOn / testOff / testSpan. */
+static int Laser_Test(void)
 {
     printf("Alignment test: laser blinks off for a moment...\r\n");
     Laser_Set(1);  HAL_Delay(250);  int on  = Ldr_ReadAvg(16);
@@ -180,13 +220,14 @@ static void Laser_Test(void)
 
     int span = on - off;
     if (span < 0) span = -span;
+    testOn = on;  testOff = off;  testSpan = span;
     printf("  laser ON -> %d, laser OFF -> %d, difference = %d\r\n", on, off, span);
 
     if (span < MIN_SPAN) {
         printf("  BAD: laser is not hitting the LDR well enough.\r\n"
                "  -> Aim the laser at the LDR (a small paper tube around the LDR\r\n"
                "     blocks room light), then press T again.\r\n");
-        return;
+        return 0;
     }
     tripDelta  = span * 6 / 10;     /* blocked = moved more than 60 % toward "dark" */
     okDelta    = span * 4 / 10;     /* clear again = back within 40 %               */
@@ -195,27 +236,31 @@ static void Laser_Test(void)
     beamBroken = 0;
     beamCnt    = 0;
     printf("  GOOD. Thresholds set: trip > %d, clear < %d\r\n", tripDelta, okDelta);
+    return 1;
 }
 
 /* ------------------------------------------------------------------ */
 /* Alarm state machine: DISARMED -> ARMED -> ALARM                    */
 /* ------------------------------------------------------------------ */
-static void Arm(void)
+/* Returns NULL when armed (or already armed), otherwise the reason it refused. */
+static const char *Arm(void)
 {
-    if (state != ST_DISARMED) return;
+    if (state != ST_DISARMED) return NULL;
     if (doorOpen) {
         printf("Not armed: door is OPEN - put the magnet next to the reed switch.\r\n");
-        return;
+        return "DOOR_OPEN";
     }
     if (beamBroken) {
         printf("Not armed: beam is blocked - clear the path (or aim the laser and press C).\r\n");
-        return;
+        return "BEAM_BLOCKED";
     }
     Calibrate();                    /* fresh baseline for the current room light */
     silenced = 0;
     state = ST_ARMED;
     printf(">>> ARMED - break the beam or open the door to trigger <<<\r\n");
     Esp_Send("EVT,ARMED");
+    statNow = 1;
+    return NULL;
 }
 
 static void Disarm(void)
@@ -225,6 +270,7 @@ static void Disarm(void)
     silenced = 0;
     printf(">>> DISARMED <<<\r\n");
     Esp_Send("EVT,DISARMED");
+    statNow = 1;
 }
 
 static void ToggleArm(void)
@@ -240,6 +286,7 @@ static void Trip(const char *code, const char *text)
     printf("\r\n*** ALARM: %s ***  (press D or the blue button to disarm)\r\n", text);
     snprintf(msg, sizeof msg, "EVT,TRIP,%s", code);
     Esp_Send(msg);
+    statNow = 1;
 }
 
 /* ------------------------------------------------------------------ */
@@ -309,11 +356,17 @@ static void Print_Status(void)
            muted ? " MUTED" : "");
 }
 
+/* "state=ARMED,beam=0,..." - shared by STAT lines and API replies */
+static int Format_Status(char *buf, int n)
+{
+    return snprintf(buf, n, "state=%s,beam=%d,door=%d,laser=%d,muted=%d,ldr=%d",
+                    STATE_NAME[state], beamBroken, doorOpen, laserOn, muted, ldrRaw);
+}
+
 static void Esp_SendStat(void)
 {
-    char buf[80];
-    snprintf(buf, sizeof buf, "STAT,ldr=%d,beam=%d,door=%d,laser=%d,state=%s",
-             ldrRaw, beamBroken, doorOpen, laserOn, STATE_NAME[state]);
+    char buf[96] = "STAT,";
+    Format_Status(buf + 5, sizeof buf - 5);
     Esp_Send(buf);
 }
 
@@ -365,20 +418,111 @@ static void Pc_PollKeys(void)
     }
 }
 
-static void Esp_HandleLine(const char *line)
+/* ------------------------------------------------------------------ */
+/* Web API: one request from the ESP32 -> do it -> one reply          */
+/*   in : "<id>,<CMD>[,<arg>]"   (the part after "REQ,")              */
+/*   out: "RES,<id>,OK,<fields>"  or  "RES,<id>,ERR,<CODE>,<fields>"   */
+/* Every reply carries key=value fields; when a command has nothing   */
+/* special to report, the current status is sent instead.            */
+/* ------------------------------------------------------------------ */
+static void Api_Handle(char *req)
+{
+    char *id  = strtok(req, ",");
+    char *cmd = strtok(NULL, ",");
+    char *arg = strtok(NULL, ",");
+    int   on  = (arg && (arg[0] == '0' || arg[0] == '1') && arg[1] == '\0')
+                ? arg[0] - '0' : -1;            /* 0/1 argument, -1 = missing/bad */
+    const char *err = NULL;                     /* NULL = OK */
+    char fields[128] = "";
+
+    if (!id) return;
+    if (!cmd) cmd = "";
+
+    if (strcmp(cmd, "GET_STATUS") == 0) {
+        int k = Format_Status(fields, sizeof fields);
+        snprintf(fields + k, sizeof fields - k,
+                 ",cal=%d,base=%d,trip=%d,clear=%d,stream=%d,log=%d",
+                 calibrated, ldrBase, tripDelta, okDelta, streamOn, logToEsp);
+    }
+    else if (strcmp(cmd, "ARM") == 0) {
+        err = Arm();
+    }
+    else if (strcmp(cmd, "DISARM") == 0) {
+        Disarm();
+    }
+    else if (strcmp(cmd, "SILENCE") == 0) {
+        if (state != ST_ALARM) err = "NOT_IN_ALARM";
+        else { silenced = 1; printf("Buzzer silenced (still in ALARM).\r\n"); }
+    }
+    else if (strcmp(cmd, "LASER") == 0) {
+        if (on < 0)                            err = "BAD_ARG";
+        else if (!on && state != ST_DISARMED)  err = "NOT_DISARMED";   /* off would trip it */
+        else { Laser_Set((uint8_t)on); printf("Laser %s\r\n", on ? "ON" : "OFF"); }
+    }
+    else if (strcmp(cmd, "MUTE") == 0) {
+        if (on < 0) err = "BAD_ARG";
+        else { muted = (uint8_t)on; printf("Buzzer %s\r\n", muted ? "MUTED" : "unmuted"); }
+    }
+    else if (strcmp(cmd, "BEEP") == 0) {
+        beepUntil = HAL_GetTick() + 200;
+    }
+    else if (strcmp(cmd, "CALIBRATE") == 0) {
+        if (state != ST_DISARMED) err = "NOT_DISARMED";
+        else { Calibrate(); snprintf(fields, sizeof fields, "base=%d", ldrBase); }
+    }
+    else if (strcmp(cmd, "LASER_TEST") == 0) {
+        if (state != ST_DISARMED) err = "NOT_DISARMED";
+        else {
+            if (!Laser_Test()) err = "BAD_AIM";
+            snprintf(fields, sizeof fields, "on=%d,off=%d,span=%d,trip=%d,clear=%d",
+                     testOn, testOff, testSpan, tripDelta, okDelta);
+        }
+    }
+    else if (strcmp(cmd, "STREAM") == 0) {
+        if (on < 0) err = "BAD_ARG";
+        else streamOn = (uint8_t)on;
+    }
+    else if (strcmp(cmd, "LOG") == 0) {
+        if (on < 0) err = "BAD_ARG";
+        else { logLen = 0; logToEsp = (uint8_t)on; }
+    }
+    else {
+        err = "UNKNOWN_CMD";
+    }
+
+    if (fields[0] == '\0') Format_Status(fields, sizeof fields);
+
+    char res[192];
+    if (err) snprintf(res, sizeof res, "RES,%s,ERR,%s,%s", id, err, fields);
+    else     snprintf(res, sizeof res, "RES,%s,OK,%s", id, fields);
+    Esp_Send(res);
+    statNow = 1;
+}
+
+static void Esp_HandleLine(char *line)
 {
     printf("[ESP32] %s\r\n", line);
-    if      (strcmp(line, "CMD,ARM") == 0)    Arm();
-    else if (strcmp(line, "CMD,DISARM") == 0) Disarm();
-    else if (strcmp(line, "CMD,SILENCE") == 0) {
-        if (state == ST_ALARM) { silenced = 1; printf("Buzzer silenced (still in ALARM).\r\n"); }
+    if (strncmp(line, "REQ,", 4) == 0) Api_Handle(line + 4);
+}
+
+/* USART1 interrupt: runs the moment a byte arrives from the ESP32.
+ * Enabled in App_Init. (If you ever tick "USART1 global interrupt" in
+ * CubeMX, delete this function or the build fails with a duplicate.) */
+void USART1_IRQHandler(void)
+{
+    uint32_t sr = USART1->SR;
+    if (sr & (USART_SR_RXNE | USART_SR_ORE)) {
+        uint8_t c = (uint8_t)USART1->DR;       /* reading DR clears the flags */
+        uint16_t next = (uint16_t)((espHead + 1) % ESP_RX_SIZE);
+        if (next != espTail) { espRx[espHead] = c; espHead = next; }   /* full: drop */
     }
 }
 
 static void Esp_PollRx(void)
 {
-    while (__HAL_UART_GET_FLAG(&huart1, UART_FLAG_RXNE)) {
-        char c = (char)(huart1.Instance->DR & 0xFF);
+    while (espTail != espHead) {
+        char c = (char)espRx[espTail];
+        espTail = (uint16_t)((espTail + 1) % ESP_RX_SIZE);
         if (c == '\r') continue;
         if (c == '\n') {
             espLine[espLen] = '\0';
@@ -409,6 +553,11 @@ static void Button_Poll(uint32_t now)
 void App_Init(void)
 {
     setvbuf(stdout, NULL, _IONBF, 0);   /* print immediately, no buffering */
+
+    /* Receive from the ESP32 by interrupt (see USART1_IRQHandler) */
+    __HAL_UART_ENABLE_IT(&huart1, UART_IT_RXNE);
+    HAL_NVIC_SetPriority(USART1_IRQn, 5, 0);
+    HAL_NVIC_EnableIRQ(USART1_IRQn);
 
     Buzzer_Set(0);
     Laser_Set(1);                       /* laser ON and it stays on */
@@ -443,5 +592,5 @@ void App_Loop(void)
     Outputs_Update(now);
 
     if (streamOn && now - tStatus >= STATUS_PERIOD_MS) { tStatus = now; Print_Status(); }
-    if (now - tEsp >= ESP_STAT_PERIOD_MS)              { tEsp = now;    Esp_SendStat(); }
+    if (statNow || now - tEsp >= ESP_STAT_PERIOD_MS)   { tEsp = now; statNow = 0; Esp_SendStat(); }
 }

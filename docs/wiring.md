@@ -14,11 +14,11 @@
   │   A0 = PA0 ●◄────────────────┼──── KY-018 LDR      S
   │                              │
   │ CN9 / CN5 digital headers    │
-  │   D2 = PA10 (USART1 RX) ●◄───┼──── ESP32-S3 GPIO17 (TX)
+  │   D2 = PA10 (USART1 RX) ●◄───┼──── ESP32-S3 pin "17"
   │   D4 = PB5  (input)     ●◄───┼──── KY-021 Reed     S
   │   D6 = PB10 (output)    ●────┼───► KY-012 Buzzer   S
   │   D7 = PA8  (output)    ●────┼───► KY-008 Laser    S
-  │   D8 = PA9  (USART1 TX) ●────┼───► ESP32-S3 GPIO18 (RX)
+  │   D8 = PA9  (USART1 TX) ●────┼───► ESP32-S3 pin "18"
   │                              │
   │ USB (ST-Link) ═══ PC: power + flashing + serial monitor (USART2)
   └──────────────────────────────┘
@@ -30,11 +30,12 @@
 | KY-021 Reed switch | D4 (PB5) | +3V3 | GND |
 | KY-008 Laser | D7 (PA8) | not connected | GND |
 | KY-012 Buzzer | D6 (PB10) | not connected | GND |
-| ESP32-S3 *(next step, not needed for sensor tests)* | GPIO17 → D2, GPIO18 ← D8, **GND ↔ GND** | own USB power | |
+| ESP32-S3 *(next step, not needed for sensor tests)* | pin **17** → D2, pin **18** ← D8, **GND ↔ GND**. NOT the pins labelled TX/RX (those are the USB upload port) | own USB power | |
 
 Rules:
 - Sensors get **3.3 V**, never 5 V (the STM32 ADC reads at most 3.3 V).
 - **Don't use D0/D1**: they are USART2, which goes to the PC through USB.
+- On the ESP32 use the pins labelled **17 and 18**, never the ones labelled **TX/RX** (GPIO43/44 belong to the USB upload port; wiring the STM32 there breaks uploading).
 - UART lines are **crossed** (TX→RX, RX←TX) and the two boards **share GND**.
 
 ## Lab-day checklist (all 3 members present!)

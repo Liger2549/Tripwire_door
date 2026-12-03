@@ -1,8 +1,9 @@
 # STM32 (Nucleo-F411RE): Project Setup
 
-This repo **is** the CubeIDE project (open it with File → Import → Existing Projects
-into Workspace). Our code is in [`Core/Src/app.c`](../Core/Src/app.c) and
-[`Core/Inc/app.h`](../Core/Inc/app.h). CubeMX never touches these files.
+The CubeIDE project lives in [`stm32/`](../stm32). Open it with **File → Import →
+General → Existing Projects into Workspace** and select the `stm32` folder.
+Our code is in [`Core/Src/app.c`](../stm32/Core/Src/app.c) and
+[`Core/Inc/app.h`](../stm32/Core/Inc/app.h). CubeMX never touches these files.
 
 ## CubeMX configuration (`Tripwire_door.ioc`)
 | Pin / peripheral | Setting | Used for |
