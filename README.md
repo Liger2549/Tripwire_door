@@ -46,7 +46,7 @@ Full wiring diagram: [`docs/wiring.md`](docs/wiring.md)
 |---|---|
 | [`stm32/`](stm32) | STM32CubeIDE project. Our code: [`app.c`](stm32/Core/Src/app.c), [`app.h`](stm32/Core/Inc/app.h) |
 | [`esp32/`](esp32) | ESP32-S3 Arduino sketches |
-| `web/` | Web dashboard *(coming soon)* |
+| [`web/frontend/`](web/frontend) | React web dashboard (runs with a mock board until the Rust backend exists) |
 | [`docs/`](docs) | Setup guides, wiring, protocol |
 
 ## Documentation
@@ -56,6 +56,7 @@ Full wiring diagram: [`docs/wiring.md`](docs/wiring.md)
 - [NETPIE setup + testing with MQTTX](docs/netpie_setup.md)
 - [Wiring + lab checklist](docs/wiring.md)
 - [Protocol: UART + NETPIE topics](docs/protocol.md), the contract between the embedded and web sides
+- [Web API: React ⇄ Rust backend](docs/web_api.md)
 
 ## Progress
 
@@ -63,7 +64,7 @@ Full wiring diagram: [`docs/wiring.md`](docs/wiring.md)
 - [x] ESP32-S3 WiFi + NETPIE connectivity test
 - [x] Phase 1: STM32 ↔ ESP32 UART link + request/response API (tested with `esp32/uart_bridge`)
 - [x] Phase 2: ESP32 → NETPIE (status, events, remote commands; tested with MQTTX)
-- [ ] Phase 3: Web dashboard
+- [ ] Phase 3: Web dashboard (frontend done with mock data; Rust backend to do)
 - [ ] Final demo + report
 
 ## Team
