@@ -180,6 +180,15 @@ button { font: inherit; }
 .maint__tools { display: flex; flex-direction: column; gap: var(--space-12); margin-top: var(--space-16); }
 .maint__actions { display: flex; flex-wrap: wrap; gap: var(--space-8); }
 .maint__actions .btn { flex: 1 1 180px; }
+.sound { display: flex; flex-direction: column; gap: var(--space-8); padding-top: var(--space-12); border-top: 1px solid var(--color-border-default); }
+.sound__header { display: flex; align-items: center; gap: var(--space-8); }
+.sound__header .icon { color: var(--color-text-secondary); }
+.segmented { display: flex; padding: 3px; gap: 3px; background: var(--color-surface-muted); border: 1px solid var(--color-border-default); border-radius: var(--radius-md); }
+.segmented__opt { flex: 1; display: flex; align-items: center; justify-content: center; min-height: 40px; padding: 0 var(--space-12);
+  border-radius: var(--radius-sm); font-size: 14px; font-weight: 500; color: var(--color-text-secondary); cursor: pointer; text-align: center; }
+.segmented__opt input { position: absolute; opacity: 0; width: 1px; height: 1px; pointer-events: none; }
+.segmented__opt.is-on { background: var(--color-surface-card); color: var(--color-text-primary); box-shadow: 0 1px 2px rgb(0 0 0 / 0.12); }
+.segmented__opt:has(input:focus-visible) { outline: 2px solid var(--color-focus); outline-offset: 1px; }
 .faded { opacity: 0.55; }
 .footer { text-align: center; padding-top: var(--space-8); }
 
