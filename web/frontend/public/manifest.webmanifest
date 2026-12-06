@@ -1,0 +1,10 @@
+{
+  "name": "Tripwire",
+  "short_name": "Tripwire",
+  "description": "Arm, disarm and watch the laser tripwire door alarm.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f4f4f2",
+  "theme_color": "#ffffff",
+  "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}

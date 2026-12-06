@@ -6,10 +6,11 @@ import type { Board } from '../hooks/useBoard';
 import { Icon, type IconName } from './Icon';
 import { Button, InlineAlert, SensorRow } from './ui';
 import { useToast } from './Toasts';
+import { testSiren } from '../hooks/useAlerts';
 
 // ---- Status hero (Figma: Status hero, State) ----
-export function StatusHero({ board }: { board: Board }) {
-  const { status: s, pending, run } = board;
+export function StatusHero({ board, waitedTooLong }: { board: Board; waitedTooLong: boolean }) {
+  const { status: s, pending, run, link } = board;
   const toast = useToast();
   const lastTrip = board.events.find((e) => e.type === 'TRIP');
   const act = async (cmd: Command) => {
@@ -18,9 +19,24 @@ export function StatusHero({ board }: { board: Board }) {
     if (!r.ok && !armError[r.error]) { const t = errorToast(r.error); toast(t.tone, t.title, t.body); }
   };
 
-  let variant = 'loading', icon: IconName = 'radio', title = 'Connecting…', desc = 'Waiting for the first status from the board.';
-  let actions = <Button disabled>Arm</Button>;
-  if (s) {
+  let variant = 'loading', icon: IconName = 'radio', title = 'Connecting…', desc = 'Connecting to the NETPIE cloud.';
+  let actions = <Button disabled block>Arm</Button>;
+  if (link === 'unconfigured') {
+    variant = 'offline'; icon = 'wifi-off'; title = 'Not set up';
+    desc = 'This site has no NETPIE keys yet, so it cannot reach the board. You can still try the demo board.';
+    actions = <a className="btn btn--secondary btn--block" href="?mock">Open the demo board</a>;
+  } else if (link === 'conflict') {
+    variant = 'offline'; icon = 'wifi-off'; title = 'Connection in use';
+    desc = 'Another screen is using this site\'s NETPIE key. Close the page on the other screen; this one retries every 10 seconds.';
+  } else if (!s) {
+    if (link === 'online' && waitedTooLong) {
+      variant = 'offline'; icon = 'wifi-off'; title = 'Board not responding';
+      desc = 'No status from the board yet. Check that it is powered and on WiFi.';
+      actions = <Button variant="secondary" block onClick={() => act('GET_STATUS')} loading={pending === 'GET_STATUS'} loadingLabel="Asking…">Try again</Button>;
+    } else if (link === 'online') {
+      desc = 'Connected to the cloud. Waiting for the first status from the board.';
+    }
+  } else {
     const base = s.state === 'DISARMED'
       ? { v: 'disarmed', i: 'shield' as IconName, t: 'Disarmed', d: 'Sensors are monitored but the alarm will not sound.' }
       : s.state === 'ARMED'
@@ -29,17 +45,21 @@ export function StatusHero({ board }: { board: Board }) {
           ? { v: 'alarm', i: 'bell-off' as IconName, t: 'Alarm · buzzer silenced', d: 'Disarm to reset the system.' }
           : { v: 'alarm', i: 'alert' as IconName, t: 'Alarm', d: causeText(s.cause, lastTrip?.at) };
     ({ v: variant, i: icon, t: title, d: desc } = base);
-    if (!s.online) {
+    const busy = !!pending;
+    if (link !== 'online') {
+      variant = 'offline'; icon = 'wifi-off'; title = `Last known: ${base.t}`; desc = 'Reconnecting to the cloud. Controls are paused.';
+      actions = <Button disabled block>{s.state === 'DISARMED' ? 'Arm' : 'Disarm'}</Button>;
+    } else if (!s.online) {
       variant = 'offline'; icon = 'wifi-off'; title = `Last known: ${base.t}`; desc = 'Controls paused until the board reconnects.';
-      actions = <Button disabled>{s.state === 'DISARMED' ? 'Arm' : 'Disarm'}</Button>;
+      actions = <Button disabled block>{s.state === 'DISARMED' ? 'Arm' : 'Disarm'}</Button>;
     } else if (s.state === 'DISARMED') {
-      actions = <Button onClick={() => act('ARM')} loading={pending === 'ARM'} loadingLabel="Arming…" disabled={!!pending}>Arm</Button>;
+      actions = <Button block onClick={() => act('ARM')} loading={pending === 'ARM'} loadingLabel="Arming…" disabled={busy}>Arm</Button>;
     } else if (s.state === 'ARMED' || s.silenced) {
-      actions = <Button onClick={() => act('DISARM')} loading={pending === 'DISARM'} loadingLabel="Disarming…" disabled={!!pending}>Disarm</Button>;
+      actions = <Button block onClick={() => act('DISARM')} loading={pending === 'DISARM'} loadingLabel="Disarming…" disabled={busy}>Disarm</Button>;
     } else {
       actions = <>
-        <Button variant="danger" onClick={() => act('SILENCE')} loading={pending === 'SILENCE'} loadingLabel="Silencing…" disabled={!!pending}>Silence</Button>
-        <Button variant="secondary" onClick={() => act('DISARM')} loading={pending === 'DISARM'} loadingLabel="Disarming…" disabled={!!pending}>Disarm</Button>
+        <Button variant="danger" block onClick={() => act('SILENCE')} loading={pending === 'SILENCE'} loadingLabel="Silencing…" disabled={busy}>Silence</Button>
+        <Button variant="secondary" block onClick={() => act('DISARM')} loading={pending === 'DISARM'} loadingLabel="Disarming…" disabled={busy}>Disarm</Button>
       </>;
     }
   }
@@ -89,7 +109,7 @@ export function LightLevel({ points, status: s }: { points: LdrPoint[]; status: 
   const trip = s?.trip ?? 300, clear = s?.clear ?? 200;
   const line = points.filter((p) => now - Date.parse(p.at) <= WINDOW).map((p) => `${x(p.at).toFixed(1)},${y(p.ldr).toFixed(1)}`).join(' ');
   return (
-    <section className={`card ${s && !s.online ? 'faded' : ''}`} style={{ flex: '999 1 560px', minWidth: 0 }} aria-label="Light level">
+    <section className={`card ${s && !s.online ? 'faded' : ''}`} aria-label="Light level">
       <div className="split card__title">
         <h2 className="t-h2">Light level</h2>
         <span className="t-caption t-secondary">{s ? `Now ${s.ldr} · last 2 min` : 'Waiting for data'}</span>
@@ -119,12 +139,15 @@ const eventLook = (e: BoardEvent): { cls: string; icon: IconName } =>
           : e.type === 'BOARD_OFFLINE' ? { cls: 'system', icon: 'wifi-off' }
             : { cls: 'system', icon: 'radio' };
 
-export function Events({ events, faded }: { events: BoardEvent[]; faded?: boolean }) {
+export function Events({ events, faded, onClear }: { events: BoardEvent[]; faded?: boolean; onClear: () => void }) {
   return (
     <section className={`card row__side ${faded ? 'faded' : ''}`} aria-label="Events">
-      <h2 className="t-h2 card__title">Events</h2>
+      <div className="split card__title">
+        <h2 className="t-h2">Events</h2>
+        {events.length > 0 && <button type="button" className="link-btn" onClick={onClear}>Clear</button>}
+      </div>
       {events.length === 0
-        ? <p className="t-secondary">No events yet. Events appear here while this page is open.</p>
+        ? <p className="t-secondary">No events yet. Events are recorded while this page is open and kept on this device.</p>
         : (
           <ul className="events">
             {events.slice(0, 20).map((e) => {
@@ -148,7 +171,7 @@ export function Maintenance({ board, logOpen, onToggleLog }: { board: Board; log
   const [open, setOpen] = useState(false);
   const toast = useToast();
   const s = board.status;
-  const online = !!s?.online;
+  const online = !!s?.online && board.link === 'online';
   const disarmed = s?.state === 'DISARMED';
   const need = 'Disarm first to use this.';
   const tool = async (cmd: Command, on?: 0 | 1, ok?: [string, string]) => {
@@ -179,9 +202,10 @@ export function Maintenance({ board, logOpen, onToggleLog }: { board: Board; log
               loading={busy('LASER_TEST')} loadingLabel="Testing…" onClick={() => tool('LASER_TEST', undefined, ['Laser aim is good', 'Thresholds updated.'])}>Laser test</Button>
             <Button variant="secondary" disabled={!online || !!board.pending} loading={busy('MUTE')}
               onClick={() => tool('MUTE', s?.muted ? 0 : 1)}>{s?.muted ? 'Unmute buzzer' : 'Mute buzzer'}</Button>
-            <Button variant="secondary" disabled={!online || !!board.pending} loading={busy('BEEP')} onClick={() => tool('BEEP')}>Test beep</Button>
+            <Button variant="secondary" disabled={!online || !!board.pending} loading={busy('BEEP')} onClick={() => tool('BEEP')}>Test board beep</Button>
+            <Button variant="secondary" onClick={() => testSiren()}><Icon name="volume" />Test siren on this device</Button>
           </div>
-          <p className="t-caption t-secondary">Laser off, Calibrate and Laser test work only while Disarmed.</p>
+          <p className="t-caption t-secondary">Laser off, Calibrate and Laser test work only while Disarmed. The siren test checks this phone's volume.</p>
         </div>
       )}
     </section>

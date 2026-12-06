@@ -1,3 +1,6 @@
 node_modules/
 dist/
 .env.local
+
+# NETPIE keys for npm run dev:real (never commit)
+public/config.js

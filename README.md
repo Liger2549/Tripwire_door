@@ -3,7 +3,9 @@
 **An IoT laser-tripwire and door alarm.** A laser beam across a doorway and a magnetic
 door sensor are watched by an STM32. When the system is armed and someone breaks
 the beam or opens the door, the buzzer sounds and an alert goes to the cloud (NETPIE),
-where a web dashboard shows the live status and can arm, disarm, or silence the alarm remotely.
+where a web app on your phone shows the live status, sounds an alert, and can arm, disarm, or silence the alarm remotely.
+
+**Live:** https://tripwire.openinstance.dev (demo board without hardware: https://tripwire.openinstance.dev/?mock)
 
 *Embedded System Lab final project, Fall 2026.*
 
@@ -19,14 +21,17 @@ flowchart LR
     end
     IO <--> STM["STM32 Nucleo-F411RE<br/>sensing + alarm logic"]
     STM <-- "UART 115200" --> ESP["ESP32-S3<br/>WiFi bridge"]
-    ESP <-- "MQTT" --> NETPIE[("NETPIE cloud")]
-    NETPIE <--> WEB["Web dashboard"]
+    ESP <-- "MQTT 1883" --> NETPIE[("NETPIE cloud")]
+    NETPIE <-- "MQTT over WebSocket" --> WEB["Web app in the browser<br/>(React, no backend)"]
+    VPS["tripwire.openinstance.dev<br/>static files"] -. "page load" .-> WEB
 ```
 
 - **STM32** reads the sensors every 10 ms, filters them with debounce and hysteresis,
   and runs the alarm state machine `DISARMED → ARMED → ALARM`.
 - **ESP32-S3** forwards status and events to NETPIE, and forwards commands from the web back to the STM32.
-- **Web dashboard** shows the live state and alarm history, and sends `ARM` / `DISARM` / `SILENCE`.
+- **Web app** (mobile first) connects to NETPIE straight from the browser, shows the live state and alarm history,
+  sends `ARM` / `DISARM` / `SILENCE`, and alerts with a full-screen alarm, siren and vibration while it is open.
+  There is no backend: the VPS only serves the files. No login: anyone with the link can use it.
 
 ## Hardware
 
@@ -46,7 +51,8 @@ Full wiring diagram: [`docs/wiring.md`](docs/wiring.md)
 |---|---|
 | [`stm32/`](stm32) | STM32CubeIDE project. Our code: [`app.c`](stm32/Core/Src/app.c), [`app.h`](stm32/Core/Inc/app.h) |
 | [`esp32/`](esp32) | ESP32-S3 Arduino sketches |
-| [`web/frontend/`](web/frontend) | React web dashboard (runs with a mock board until the Rust backend exists) |
+| [`web/frontend/`](web/frontend) | React web app (talks to NETPIE directly; `npm run dev` runs a mock board) |
+| [`deploy/`](deploy) | Docker + nginx + auto-deploy for tripwire.openinstance.dev |
 | [`docs/`](docs) | Setup guides, wiring, protocol |
 
 ## Documentation
@@ -56,7 +62,8 @@ Full wiring diagram: [`docs/wiring.md`](docs/wiring.md)
 - [NETPIE setup + testing with MQTTX](docs/netpie_setup.md)
 - [Wiring + lab checklist](docs/wiring.md)
 - [Protocol: UART + NETPIE topics](docs/protocol.md), the contract between the embedded and web sides
-- [Web API: React ⇄ Rust backend](docs/web_api.md)
+- [Web app: React ⇄ NETPIE over WebSocket, alerts, screens](docs/web_app.md)
+- [Deploy: tripwire.openinstance.dev, NETPIE keys on the server](docs/deploy.md)
 
 ## Progress
 
@@ -64,7 +71,8 @@ Full wiring diagram: [`docs/wiring.md`](docs/wiring.md)
 - [x] ESP32-S3 WiFi + NETPIE connectivity test
 - [x] Phase 1: STM32 ↔ ESP32 UART link + request/response API (tested with `esp32/uart_bridge`)
 - [x] Phase 2: ESP32 → NETPIE (status, events, remote commands; tested with MQTTX)
-- [ ] Phase 3: Web dashboard (frontend done with mock data; Rust backend to do)
+- [x] Phase 3: Web app (mobile first, MQTT over WebSocket to NETPIE, no backend), live at tripwire.openinstance.dev
+- [ ] NETPIE keys for the web device on the server, then the end-to-end test with the board (docs/deploy.md)
 - [ ] Final demo + report
 
 ## Team
