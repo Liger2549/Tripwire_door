@@ -1,20 +1,22 @@
-// Types from docs/web_api.md. Keep in sync with the Rust backend.
+// Types shared by the NETPIE client (netpie.ts) and the mock board (mock.ts).
+// Board-side topics and fields: docs/protocol.md. How the page uses them: docs/web_app.md.
 
 export type BoardState = 'DISARMED' | 'ARMED' | 'ALARM';
 export type Cause = 'BEAM' | 'DOOR';
 export type Bit = 0 | 1;
 
+/** The board as this page knows it. */
 export interface Status {
-  online: boolean;
-  updated_at: string | null;
+  online: boolean;            // false after 15 s without a status; the other fields are then the last known values
+  updated_at: string | null;  // when this page last heard from the board
   state: BoardState;
   beam: Bit;
   door: Bit;
   laser: Bit;
   muted: Bit;
   ldr: number;
-  silenced: Bit;
-  cause: Cause | null;
+  silenced: Bit;              // buzzer silenced while in ALARM
+  cause: Cause | null;        // from the last TRIP event; null when not in ALARM or the trip happened while the page was closed
   cal?: Bit;
   base?: number;
   trip?: number;
@@ -27,7 +29,7 @@ export type EventType =
   | 'READY' | 'ONLINE' | 'ARMED' | 'DISARMED' | 'TRIP' | 'SILENCED' | 'BOARD_OFFLINE' | 'BOARD_ONLINE';
 
 export interface BoardEvent {
-  id: number;
+  id: string;
   at: string;
   type: EventType;
   cause?: Cause;
@@ -41,24 +43,27 @@ export type Command =
 
 export type CommandError =
   | 'DOOR_OPEN' | 'BEAM_BLOCKED' | 'NOT_IN_ALARM' | 'NOT_DISARMED' | 'BAD_AIM'
-  | 'BAD_ARG' | 'UNKNOWN_CMD' | 'BAD_JSON' | 'BAD_REQUEST' | 'BOARD_OFFLINE' | 'TIMEOUT';
+  | 'BAD_ARG' | 'UNKNOWN_CMD' | 'BAD_JSON' | 'BAD_REQUEST' | 'BOARD_OFFLINE' | 'TIMEOUT' | 'NOT_CONNECTED';
 
 export type CommandResult =
   | ({ ok: true; status: Status } & Record<string, unknown>)
   | { ok: false; error: CommandError; status?: Status };
 
-export type ServerMessage =
+/**
+ * The page's own connection to the NETPIE cloud (not the board):
+ * connecting | online | conflict (another screen uses the same NETPIE key) | unconfigured (no keys on this site).
+ */
+export type Link = 'connecting' | 'online' | 'conflict' | 'unconfigured';
+
+export type LiveMessage =
+  | { type: 'link'; link: Link }
   | { type: 'status'; data: Status }
   | { type: 'event'; data: BoardEvent }
   | { type: 'log'; lines: string[] };
 
 export interface Api {
-  login(username: string, password: string): Promise<{ username: string } | null>;
-  logout(): Promise<void>;
-  me(): Promise<{ username: string } | null>;
-  events(limit?: number): Promise<BoardEvent[]>;
-  ldr(): Promise<LdrPoint[]>;
+  /** Sends one command to the board and waits up to 3 s for its reply. */
   command(cmd: Command, on?: Bit): Promise<CommandResult>;
-  /** Opens the live feed. Calls onOpenChange(false) while disconnected. Returns a close function. */
-  subscribe(onMessage: (m: ServerMessage) => void, onOpenChange: (open: boolean) => void): () => void;
+  /** Starts the live feed. Returns a stop function. */
+  subscribe(onMessage: (m: LiveMessage) => void): () => void;
 }

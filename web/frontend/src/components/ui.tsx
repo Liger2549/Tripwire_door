@@ -1,5 +1,5 @@
 // Small components that match the Figma component sets one to one.
-import { useId, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from 'react';
+import type { ButtonHTMLAttributes, ReactNode, Ref } from 'react';
 import { Icon, type IconName } from './Icon';
 
 // ---- Button (Figma: Button, Type × State) ----
@@ -8,6 +8,7 @@ type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
   loading?: boolean;
   loadingLabel?: string;
   block?: boolean;
+  ref?: Ref<HTMLButtonElement>;
 };
 export function Button({ variant = 'primary', loading, loadingLabel = 'Working…', block, children, disabled, className = '', ...rest }: ButtonProps) {
   return (
@@ -15,29 +16,6 @@ export function Button({ variant = 'primary', loading, loadingLabel = 'Working�
       disabled={disabled || loading} aria-busy={loading || undefined}>
       {loading ? <><Icon name="loader" className="spin" />{loadingLabel}</> : children}
     </button>
-  );
-}
-
-// ---- Text field (Figma: Text field, State) ----
-type FieldProps = InputHTMLAttributes<HTMLInputElement> & { label: string; error?: string; revealable?: boolean };
-export function TextField({ label, error, revealable, type = 'text', ...rest }: FieldProps) {
-  const id = useId();
-  const [shown, setShown] = useState(false);
-  return (
-    <div className={`field ${error ? 'field--error' : ''}`}>
-      <label htmlFor={id}>{label}</label>
-      <div className="field__control">
-        <input id={id} type={revealable && shown ? 'text' : type} aria-invalid={!!error || undefined}
-          aria-describedby={error ? id + '-err' : undefined} {...rest} />
-        {revealable && (
-          <button type="button" className="field__reveal" onClick={() => setShown((s) => !s)}
-            aria-label={shown ? 'Hide password' : 'Show password'} aria-pressed={shown}>
-            <Icon name="eye" />
-          </button>
-        )}
-      </div>
-      {error && <span id={id + '-err'} className="field__error">{error}</span>}
-    </div>
   );
 }
 

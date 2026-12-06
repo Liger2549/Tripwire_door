@@ -1,0 +1,7 @@
+**/node_modules
+**/dist
+stm32
+esp32
+docs
+.git
+web/frontend/public/config.js

@@ -1,0 +1,23 @@
+# Tripwire web app on the VPS. Started by deploy/deploy.sh with:
+#   TRIPWIRE_SHA=<commit> docker compose -p tripwire -f <this file> up -d
+# NETPIE keys come from /opt/tripwire/.env (deploy/set-netpie-keys.sh). No host port: the Cloudflare Tunnel of the
+# `pencil` stack reaches this container as http://tripwire-web:80 over the shared network pencil_default.
+name: tripwire
+services:
+  web:
+    image: tripwire-web:${TRIPWIRE_SHA:-dev}
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    env_file:
+      - path: ${TRIPWIRE_HOME:-/opt/tripwire}/.env
+        required: false
+    mem_limit: 64m
+    restart: unless-stopped
+    networks:
+      pencil:
+        aliases: [tripwire-web]
+networks:
+  pencil:
+    external: true
+    name: pencil_default

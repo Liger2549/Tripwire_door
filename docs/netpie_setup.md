@@ -10,7 +10,8 @@ On [netpie.io](https://netpie.io) (log in):
 2. Inside it, create a **Device Group** named `tripwire`.
 3. Create two **Devices** and put **both in the `tripwire` group**:
    - `tripwire-esp32` for the board
-   - `tripwire-web` for the web dashboard (and for MQTTX while testing)
+   - `tripwire-web` for the web app (and for MQTTX while testing)
+   - optional: `tripwire-web2`, `tripwire-web3` so more than one screen can have the web app open at once
 4. Each device shows a **Client ID**, **Token** and **Secret**. Treat them like passwords:
    never commit them or paste them in chat.
 
@@ -25,7 +26,7 @@ On [netpie.io](https://netpie.io) (log in):
    WiFi: connected, IP 192.168.x.x, signal -60 dBm
    NETPIE: connecting... OK
    event    ONLINE
-   status   state=DISARMED,beam=0,door=0,laser=1,muted=0,ldr=23
+   status   state=DISARMED,beam=0,door=0,laser=1,muted=0,silenced=0,ldr=23
    ```
    `failed (rc=4)` or `rc=5` means the Client ID / Token / Secret is wrong.
 
@@ -57,6 +58,12 @@ On [netpie.io](https://netpie.io) (log in):
    ```
    Arm, then open the door or break the beam: `{"type":"TRIP",...}` should arrive on `@msg/tripwire/event`.
 
+## 4. Connect the web app
+Send the **`tripwire-web`** Client ID, Token and Secret to Kasidech privately (for example LINE, never git or a
+GitHub issue). They go on the VPS with `set-netpie-keys.sh` ([`deploy.md`](deploy.md)). Then, with the board
+powered and online, open https://tripwire.openinstance.dev: the pill turns **Online** within a few seconds.
+While the web app is open, MQTTX must use a **different** web device (same Client ID = the two kick each other off).
+
 ## Troubleshooting
 | Problem | Check |
 |---|---|
@@ -66,5 +73,7 @@ On [netpie.io](https://netpie.io) (log in):
 | MQTTX: host prefix stuck on `wss://` | you are in the web version, use the desktop app |
 | `NETPIE: ... failed (rc=-2)` | can't reach the broker: network blocks port 1883 → phone hotspot |
 | ESP32 online but MQTTX gets nothing | both devices in the **same Device Group**? MQTTX subscribed to the exact topic names? |
+| Web app says "Board not responding" | ESP32 monitor shows `NETPIE: ... OK`? Both devices in the same group? Board on the 2.4 GHz WiFi? |
+| Web app says "Connection in use" | Another screen or MQTTX uses the same web device: close it, or add a `tripwire-web2` key |
 | Requests get no reply | ESP32 monitor should print `-> STM32 REQ,...`. If it does, check the UART wires (pins 17/18, GND) |
 | Monitor shows `rejected request: BAD_REQUEST` | the JSON needs `"id"` (number or short text) and `"cmd"` |

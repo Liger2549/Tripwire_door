@@ -10,6 +10,7 @@ export const armError: Partial<Record<CommandError, string>> = {
 
 export const errorToast = (e: CommandError): { tone: 'error' | 'timeout'; title: string; body: string } => {
   switch (e) {
+    case 'NOT_CONNECTED': return { tone: 'timeout', title: 'Not connected', body: 'Check your internet connection and try again.' };
     case 'TIMEOUT': return { tone: 'timeout', title: "Board didn't respond", body: 'Check the connection and try again.' };
     case 'BOARD_OFFLINE': return { tone: 'timeout', title: 'Board is offline', body: 'Controls are paused until it reconnects.' };
     case 'BAD_AIM': return { tone: 'error', title: 'Laser test failed', body: 'Aim the laser at the light sensor and retry.' };

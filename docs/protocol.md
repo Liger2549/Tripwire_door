@@ -21,7 +21,8 @@ The web can design its buttons any way it likes on top of these commands.
 | Project | `Tripwire` |
 | Device Group | `tripwire` |
 | Device 1 | `tripwire-esp32` (used by the ESP32 firmware) |
-| Device 2 | `tripwire-web` (used by the web dashboard) |
+| Device 2 | `tripwire-web` (used by the web app; its keys are on the VPS, see [`deploy.md`](deploy.md)) |
+| More (optional) | `tripwire-web2`, … one per extra screen open at the same time (NETPIE allows one connection per device) |
 
 - Both devices **must be in the same Device Group**, otherwise `@msg/...` messages do not reach each other.
 - Each device has its own **Client ID, Token, Secret**. Treat them like passwords and keep them out of the repo.
@@ -29,11 +30,11 @@ The web can design its buttons any way it likes on top of these commands.
 - **Use MQTT version 3.1.1.** NETPIE rejects MQTT 5.0 connections with "Bad User Name or Password".
 - The ESP32 connects to `broker.netpie.io:1883` (tested). NETPIE's docs name `mqtt.netpie.io`
   (1883 MQTT, 1884 MQTTS) as the official host.
-- **Web browsers can't use port 1883**; they need MQTT over WebSocket (`wss://`). The
-  [NETPIE MQTT API page](https://docs.netpie.io/en/mqtt-api.html) does not list the WebSocket
-  port/path, so get it from the NETPIE console or support before writing the web client,
-  or use the NETPIE REST API instead.
-- Anyone who can use the web can disarm the alarm, so the web should require a login.
+- **Web browsers can't use port 1883**; they use MQTT over WebSocket at **`wss://mqtt.netpie.io:443/mqtt`**
+  (not on the [NETPIE MQTT API page](https://docs.netpie.io/en/mqtt-api.html), but tested: NETPIE answers there).
+  The web app connects to it directly, with no backend: [`web_app.md`](web_app.md).
+- The web app has no login: anyone with its link can arm and disarm (a lab demo). That is why it gets its own
+  web device(s), never the ESP32's keys.
 - Step-by-step setup and how to test with MQTTX before the web exists: [`netpie_setup.md`](netpie_setup.md).
 
 ---
@@ -64,7 +65,7 @@ The web can design its buttons any way it likes on top of these commands.
 
 ### Reply
 ```json
-{ "id": 17, "ok": true,  "state": "ARMED", "beam": 0, "door": 0, "laser": 1, "muted": 0, "ldr": 812 }
+{ "id": 17, "ok": true,  "state": "ARMED", "beam": 0, "door": 0, "laser": 1, "muted": 0, "silenced": 0, "ldr": 812 }
 { "id": 17, "ok": false, "error": "DOOR_OPEN", "state": "DISARMED", "beam": 0, "door": 1, ... }
 ```
 Every reply has `id` and `ok`, plus `error` when `ok` is false. The other fields are listed in the
@@ -97,7 +98,7 @@ The ESP32 itself may also answer `BAD_JSON` (payload is not JSON) or `BAD_REQUES
 `@msg/tripwire/status` (plain object) and `@shadow/data/update` (wrapped as `{"data": {...}}`):
 
 ```json
-{ "state": "ARMED", "beam": 0, "door": 0, "laser": 1, "muted": 0, "ldr": 812 }
+{ "state": "ARMED", "beam": 0, "door": 0, "laser": 1, "muted": 0, "silenced": 0, "ldr": 812 }
 ```
 
 | Field | Type | Meaning |
@@ -107,13 +108,14 @@ The ESP32 itself may also answer `BAD_JSON` (payload is not JSON) or `BAD_REQUES
 | `door` | 0/1 | 1 = door is open |
 | `laser` | 0/1 | 1 = laser is on |
 | `muted` | 0/1 | 1 = buzzer muted |
+| `silenced` | 0/1 | 1 = buzzer silenced with `SILENCE` while in `ALARM` (back to 0 when the alarm ends) |
 | `ldr` | 0–4095 | raw light-sensor reading (for graphs) |
 
 Extra fields from `GET_STATUS`: `cal` (0/1, calibrated), `base` (LDR value with beam clear),
 `trip` / `clear` (thresholds), `stream` (0/1), `log` (0/1).
 
 **Rate and offline detection.** The STM32 sends status to the ESP32 every 1 s. To save NETPIE
-quota the ESP32 publishes it **immediately when `state`, `beam`, `door`, `laser` or `muted`
+quota the ESP32 publishes it **immediately when any field except `ldr`
 changes**, otherwise only every **5 s** as a heartbeat (the latest `ldr` rides along).
 If the web gets **no status for 15 s**, it should show the board as **offline**.
 Never assume "no news" means "safe".
@@ -174,7 +176,7 @@ Example session with raw requests in the `uart_bridge` sketch (it also accepts s
 commands like `arm` or `laser 0`; type `help`):
 ```
 REQ,1,GET_STATUS
-RES,1,OK,state=DISARMED,beam=0,door=1,laser=1,muted=0,ldr=37,cal=1,base=40,trip=300,clear=200,stream=0,log=0
+RES,1,OK,state=DISARMED,beam=0,door=1,laser=1,muted=0,silenced=0,ldr=37,cal=1,base=40,trip=300,clear=200,stream=0,log=0
 REQ,2,ARM
-RES,2,ERR,DOOR_OPEN,state=DISARMED,beam=0,door=1,laser=1,muted=0,ldr=37
+RES,2,ERR,DOOR_OPEN,state=DISARMED,beam=0,door=1,laser=1,muted=0,silenced=0,ldr=37
 ```

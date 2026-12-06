@@ -359,8 +359,8 @@ static void Print_Status(void)
 /* "state=ARMED,beam=0,..." - shared by STAT lines and API replies */
 static int Format_Status(char *buf, int n)
 {
-    return snprintf(buf, n, "state=%s,beam=%d,door=%d,laser=%d,muted=%d,ldr=%d",
-                    STATE_NAME[state], beamBroken, doorOpen, laserOn, muted, ldrRaw);
+    return snprintf(buf, n, "state=%s,beam=%d,door=%d,laser=%d,muted=%d,silenced=%d,ldr=%d",
+                    STATE_NAME[state], beamBroken, doorOpen, laserOn, muted, silenced, ldrRaw);
 }
 
 static void Esp_SendStat(void)

@@ -1,13 +1,9 @@
-// Mock backend + board, so the UI works with no hardware and no Rust server.
-// Behaves like docs/web_api.md and the STM32 rules in docs/protocol.md.
-// Login: admin / tripwire
+// Mock board, so the UI works with no hardware and no NETPIE keys (`npm run dev`, or `?mock` on the live site).
+// Follows the STM32 rules in docs/protocol.md and behaves like netpie.ts.
 import type {
-  Api, Bit, BoardEvent, Cause, Command, CommandResult, EventType, LdrPoint, ServerMessage, Status,
+  Api, Bit, BoardEvent, Cause, Command, CommandResult, EventType, LiveMessage, Status,
 } from './types';
 
-const USER = 'admin';
-const PASSWORD = 'tripwire';
-const SESSION_KEY = 'tripwire:mock-session';
 const ALARM_ON_LOAD_KEY = 'tripwire:mock-alarm-on-load';
 
 const store = {
@@ -63,17 +59,14 @@ function status(): Status {
   };
 }
 
-// ---- events, light history, listeners --------------------------------------
+// ---- events, listeners --------------------------------------------------------
 let nextId = 1;
-const events: BoardEvent[] = [];
-const ldrHistory: LdrPoint[] = [];
-const listeners = new Set<(m: ServerMessage) => void>();
+const listeners = new Set<(m: LiveMessage) => void>();
 
-const emit = (m: ServerMessage) => listeners.forEach((l) => l(m));
+const emit = (m: LiveMessage) => listeners.forEach((l) => l(m));
 
 function addEvent(type: EventType, cause?: Cause) {
-  const e: BoardEvent = { id: nextId++, at: new Date().toISOString(), type, ...(cause ? { cause } : {}) };
-  events.unshift(e);
+  const e: BoardEvent = { id: `mock-${Date.now().toString(36)}-${nextId++}`, at: new Date().toISOString(), type, ...(cause ? { cause } : {}) };
   emit({ type: 'event', data: e });
 }
 
@@ -84,8 +77,6 @@ function log(line: string) {
 function pushStatus() {
   if (!hw.offline) board.updatedAt = new Date().toISOString();
   const s = status();
-  ldrHistory.push({ at: s.updated_at ?? new Date().toISOString(), ldr: s.ldr });
-  while (ldrHistory.length > 120) ldrHistory.shift();
   emit({ type: 'status', data: s });
   if (board.stream && !hw.offline) log(`S state=${s.state} beam=${s.beam} door=${s.door} ldr=${s.ldr}`);
 }
@@ -106,7 +97,6 @@ let started = false;
 function start() {
   if (started) return;
   started = true;
-  for (let i = 0; i < 60; i++) ldrHistory.push({ at: new Date(Date.now() - (60 - i) * 2000).toISOString(), ldr: 34 + Math.round(Math.random() * 10) });
   if (board.state !== 'ALARM') { addEvent('READY'); addEvent('ONLINE'); } // after an unseen trip the page starts with no history
   setInterval(() => { if (!hw.offline) { checkTrip(); pushStatus(); } }, 1000);
 }
@@ -118,7 +108,7 @@ export const mockControls = {
   setHandInBeam(v: boolean) { hw.handInBeam = v; checkTrip(); pushStatus(); },
   setOffline(v: boolean) {
     hw.offline = v;
-    // the real backend waits 15 s before saying offline; the mock says it at once
+    // the real page waits 15 s without a status before saying offline; the mock says it at once
     addEvent(v ? 'BOARD_OFFLINE' : 'BOARD_ONLINE');
     emit({ type: 'status', data: status() });
   },
@@ -184,21 +174,11 @@ function run(cmd: Command, on?: Bit): CommandResult | Promise<CommandResult> {
 }
 
 export const mockApi: Api = {
-  async login(username, password) {
-    await sleep(600);
-    if (username !== USER || password !== PASSWORD) return null;
-    store.set(SESSION_KEY, username);
-    return { username };
-  },
-  async logout() { store.del(SESSION_KEY); },
-  async me() { const u = store.get(SESSION_KEY); return u ? { username: u } : null; },
-  async events(limit = 50) { start(); return events.slice(0, limit); },
-  async ldr() { start(); return [...ldrHistory]; },
   command(cmd, on) {
     // One request at a time, like the UART link: later commands wait for earlier ones.
     const job = queue.then(async (): Promise<CommandResult> => {
-      if (hw.offline) { await sleep(150); return { ok: false, error: 'BOARD_OFFLINE' }; }
-      if (hw.dropReplies) { await sleep(3000); return { ok: false, error: 'TIMEOUT' }; }
+      if (hw.offline) { await sleep(150); return { ok: false, error: 'BOARD_OFFLINE', status: status() }; }
+      if (hw.dropReplies) { await sleep(3000); return { ok: false, error: 'TIMEOUT', status: status() }; }
       await sleep(250 + Math.random() * 250); // network + UART round trip
       const res = await run(cmd, on);
       pushStatus();
@@ -207,9 +187,14 @@ export const mockApi: Api = {
     queue = job.catch(() => undefined);
     return job;
   },
-  subscribe(onMessage, onOpenChange) {
-    start();
-    const t = setTimeout(() => { listeners.add(onMessage); onOpenChange(true); onMessage({ type: 'status', data: status() }); }, 700);
-    return () => { clearTimeout(t); listeners.delete(onMessage); onOpenChange(false); };
+  subscribe(onMessage) {
+    onMessage({ type: 'link', link: 'connecting' });
+    const t = setTimeout(() => {
+      listeners.add(onMessage);
+      onMessage({ type: 'link', link: 'online' });
+      start();
+      onMessage({ type: 'status', data: status() });
+    }, 700);
+    return () => { clearTimeout(t); listeners.delete(onMessage); };
   },
 };

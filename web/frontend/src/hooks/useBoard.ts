@@ -1,14 +1,29 @@
-// Live board state: status, events, light history, log, and running commands.
+// Live board state: cloud link, status, events, light history, log, and running commands.
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { api, type Bit, type BoardEvent, type Command, type CommandError, type CommandResult, type LdrPoint, type Status } from '../api';
+import { api, isMock, type Bit, type BoardEvent, type Command, type CommandError, type CommandResult, type LdrPoint, type Link, type Status } from '../api';
 
 const LDR_WINDOW_MS = 2 * 60 * 1000;
 const MAX_LOG_LINES = 500;
+const MAX_EVENTS = 100;
+const EVENTS_KEY = isMock ? 'tripwire:mock-events' : 'tripwire:events';
+/** With the cloud connected, how long to wait for the first status before calling the board offline. */
+export const FIRST_STATUS_WAIT_MS = 15_000;
+
+function loadEvents(): BoardEvent[] {
+  try {
+    const xs = JSON.parse(localStorage.getItem(EVENTS_KEY) ?? '[]');
+    return Array.isArray(xs) ? xs.filter((e) => e && typeof e.id === 'string' && typeof e.at === 'string').slice(0, MAX_EVENTS) : [];
+  } catch { return []; }
+}
+function saveEvents(xs: BoardEvent[]) {
+  try { localStorage.setItem(EVENTS_KEY, JSON.stringify(xs.slice(0, MAX_EVENTS))); } catch { /* storage full or blocked */ }
+}
 
 export interface Board {
-  connected: boolean;          // socket to our backend is open
-  status: Status | null;       // null until the first status (screen D01)
-  events: BoardEvent[];
+  link: Link;                  // this page's connection to NETPIE
+  linkSince: number;           // when `link` last changed (ms)
+  status: Status | null;       // null until the first status from the board
+  events: BoardEvent[];        // newest first, kept on this device
   ldr: LdrPoint[];
   log: string[];
   pending: Command | null;     // command waiting for its reply (screen D03)
@@ -16,12 +31,14 @@ export interface Board {
   run: (cmd: Command, on?: Bit) => Promise<CommandResult>;
   clearError: () => void;
   clearLog: () => void;
+  clearEvents: () => void;
 }
 
 export function useBoard(): Board {
-  const [connected, setConnected] = useState(false);
+  const [link, setLink] = useState<Link>('connecting');
+  const [linkSince, setLinkSince] = useState(() => Date.now());
   const [status, setStatus] = useState<Status | null>(null);
-  const [events, setEvents] = useState<BoardEvent[]>([]);
+  const [events, setEvents] = useState<BoardEvent[]>(loadEvents);
   const [ldr, setLdr] = useState<LdrPoint[]>([]);
   const [log, setLog] = useState<string[]>([]);
   const [pending, setPending] = useState<Command | null>(null);
@@ -40,24 +57,21 @@ export function useBoard(): Board {
     }
   }, []);
 
-  useEffect(() => {
-    let alive = true;
-    api.events(50).then((e) => alive && setEvents(e));
-    api.ldr().then((p) => alive && setLdr(p));
-    const close = api.subscribe((m) => {
-      if (m.type === 'status') applyStatus(m.data);
-      else if (m.type === 'event') setEvents((xs) => (xs.some((x) => x.id === m.data.id) ? xs : [m.data, ...xs].slice(0, 200)));
-      else if (m.type === 'log') setLog((xs) => [...xs, ...m.lines].slice(-MAX_LOG_LINES));
-    }, setConnected);
-    return () => { alive = false; close(); };
-  }, [applyStatus]);
+  useEffect(() => api.subscribe((m) => {
+    if (m.type === 'link') { setLink(m.link); setLinkSince(Date.now()); }
+    else if (m.type === 'status') applyStatus(m.data);
+    else if (m.type === 'event') setEvents((xs) => (xs.some((x) => x.id === m.data.id) ? xs : [m.data, ...xs].slice(0, MAX_EVENTS)));
+    else if (m.type === 'log') setLog((xs) => [...xs, ...m.lines].slice(-MAX_LOG_LINES));
+  }), [applyStatus]);
+
+  useEffect(() => saveEvents(events), [events]);
 
   // An arm error stops being true once the state changes.
   useEffect(() => { if (status?.state !== 'DISARMED') setLastError(null); }, [status?.state]);
 
   const run = useCallback(async (cmd: Command, on?: Bit) => {
-    if (pendingRef.current && cmd !== 'LOG' && cmd !== 'STREAM') return { ok: false, error: 'BAD_REQUEST' } as CommandResult;
     const tracked = cmd !== 'LOG' && cmd !== 'STREAM';
+    if (pendingRef.current && tracked) return { ok: false, error: 'BAD_REQUEST' } as CommandResult;
     if (tracked) { pendingRef.current = true; setPending(cmd); setLastError(null); }
     try {
       const res = await api.command(cmd, on);
@@ -70,9 +84,10 @@ export function useBoard(): Board {
   }, [applyStatus]);
 
   return {
-    connected, status, events, ldr, log, pending, lastError, run,
+    link, linkSince, status, events, ldr, log, pending, lastError, run,
     clearError: () => setLastError(null),
     clearLog: () => setLog([]),
+    clearEvents: () => setEvents([]),
   };
 }
 
@@ -87,9 +102,15 @@ export function useAlarmTitle(sounding: boolean) {
   }, [sounding]);
 }
 
+/** Re-renders every second; returns Date.now(). */
+export function useNow() {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => { const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t); }, []);
+  return now;
+}
+
 /** Seconds since an ISO time, re-rendered every second. */
 export function useAgo(iso: string | null | undefined) {
-  const [, tick] = useState(0);
-  useEffect(() => { const t = setInterval(() => tick((n) => n + 1), 1000); return () => clearInterval(t); }, []);
-  return iso ? Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 1000)) : null;
+  const now = useNow();
+  return iso ? Math.max(0, Math.round((now - Date.parse(iso)) / 1000)) : null;
 }
