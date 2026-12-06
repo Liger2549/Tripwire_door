@@ -30,7 +30,7 @@ flowchart LR
   and runs the alarm state machine `DISARMED → ARMED → ALARM`.
 - **ESP32-S3** forwards status and events to NETPIE, and forwards commands from the web back to the STM32.
 - **Web app** (mobile first) connects to NETPIE straight from the browser, shows the live state and alarm history,
-  sends `ARM` / `DISARM` / `SILENCE`, and alerts with a full-screen alarm, siren and vibration while it is open.
+  sends `ARM` / `DISARM` / `SILENCE`, and alerts with a full-screen alarm, alarm sound (siren or a voice recording) and vibration while it is open.
   There is no backend: the VPS only serves the files. No login: anyone with the link can use it.
 
 ## Hardware

@@ -46,7 +46,7 @@ Use a different web device than any other open screen: NETPIE allows one connect
 | `src/api/mock.ts` | Mock board that follows the STM32 rules |
 | `src/api/types.ts` | Status, events, commands, and the `Api` both of them implement |
 | `src/hooks/useBoard.ts` | Live status, events (kept in `localStorage`), light history, log, running commands |
-| `src/hooks/useAlerts.ts` | Siren (Web Audio), vibration, screen wake lock |
+| `src/hooks/useAlerts.ts` | Alarm sound (siren or `public/sounds/alarm-recording.mp3`, Web Audio), vibration, screen wake lock |
 | `src/copy.ts` | Every message shown to the user |
 | `src/components/ui.tsx` | Button, Connection pill, Sensor row, Banner, Inline alert (Figma components) |
 | `src/components/dashboard.tsx` | Status hero, Sensors, Light level, Events, Maintenance, Log sheet |
@@ -58,7 +58,7 @@ Use a different web device than any other open screen: NETPIE allows one connect
 
 - **Offline** = 15 s without a status from the board. Losing the page's own connection to NETPIE shows **Reconnecting…** instead.
 - Arm refused with `DOOR_OPEN` / `BEAM_BLOCKED` shows an inline message under the status card; other errors are toasts.
-- While the alarm is sounding: full-screen red alarm, siren (after the first tap on the page), vibration on Android,
+- While the alarm is sounding: full-screen red alarm, siren or voice recording (picked under Maintenance; after the first tap on the page), vibration on Android,
   blinking tab title. The screen stays on while the page is open.
 - Opening the log sends `LOG on`; closing it sends `LOG off` (and `STREAM off`).
 - Several screens can be open at once only with several web devices (`set-netpie-keys.sh` takes up to 4).

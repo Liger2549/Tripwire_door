@@ -6,7 +6,7 @@ import type { Board } from '../hooks/useBoard';
 import { Icon, type IconName } from './Icon';
 import { Button, InlineAlert, SensorRow } from './ui';
 import { useToast } from './Toasts';
-import { testSiren } from '../hooks/useAlerts';
+import { testSound, useAlarmSound, type AlarmSound } from '../hooks/useAlerts';
 
 // ---- Status hero (Figma: Status hero, State) ----
 export function StatusHero({ board, waitedTooLong }: { board: Board; waitedTooLong: boolean }) {
@@ -203,12 +203,41 @@ export function Maintenance({ board, logOpen, onToggleLog }: { board: Board; log
             <Button variant="secondary" disabled={!online || !!board.pending} loading={busy('MUTE')}
               onClick={() => tool('MUTE', s?.muted ? 0 : 1)}>{s?.muted ? 'Unmute buzzer' : 'Mute buzzer'}</Button>
             <Button variant="secondary" disabled={!online || !!board.pending} loading={busy('BEEP')} onClick={() => tool('BEEP')}>Test board beep</Button>
-            <Button variant="secondary" onClick={() => testSiren()}><Icon name="volume" />Test siren on this device</Button>
           </div>
-          <p className="t-caption t-secondary">Laser off, Calibrate and Laser test work only while Disarmed. The siren test checks this phone's volume.</p>
+          <p className="t-caption t-secondary">Laser off, Calibrate and Laser test work only while Disarmed.</p>
+          <SoundPicker />
         </div>
       )}
     </section>
+  );
+}
+
+// ---- Alarm sound on this device ----
+const SOUNDS: { value: AlarmSound; label: string }[] = [
+  { value: 'siren', label: 'Siren' },
+  { value: 'recording', label: 'Voice recording' },
+];
+
+function SoundPicker() {
+  const [sound, setSound] = useAlarmSound();
+  const pick = (v: AlarmSound) => { setSound(v); testSound(v); };   // play the choice once, like a ringtone picker
+  return (
+    <div className="sound">
+      <div className="sound__header">
+        <Icon name="volume" />
+        <span className="t-body-strong" id="sound-label">Alarm sound on this device</span>
+      </div>
+      <div className="segmented" role="radiogroup" aria-labelledby="sound-label">
+        {SOUNDS.map((o) => (
+          <label key={o.value} className={`segmented__opt ${sound === o.value ? 'is-on' : ''}`}>
+            <input type="radio" name="alarm-sound" value={o.value} checked={sound === o.value} onChange={() => pick(o.value)} />
+            {o.label}
+          </label>
+        ))}
+      </div>
+      <Button variant="secondary" onClick={() => testSound()}>Test sound</Button>
+      <p className="t-caption t-secondary">Plays on this phone during an alarm, on top of the board's buzzer. Saved on this device only.</p>
+    </div>
   );
 }
 

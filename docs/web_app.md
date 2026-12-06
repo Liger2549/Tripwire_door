@@ -71,9 +71,14 @@ When the board reports `ALARM` and the buzzer is not silenced:
 
 - **Full-screen red alarm** with the cause and time, and big **Silence buzzer** / **Disarm** buttons.
   "Show dashboard" hides it until the next trip.
-- **Siren** from the phone's speaker (Web Audio). Phones only allow sound after a tap, so a note says
-  **"Tap anywhere to turn on the alarm sound"** until the first tap. On iPhone, Safari 17+ plays it even with the
-  silent switch on. **Maintenance → Test siren on this device** checks the volume before the demo.
+- **Alarm sound** from the phone's speaker (Web Audio), looped until the alarm ends. Phones only allow sound after
+  a tap, so a note says **"Tap anywhere to turn on the alarm sound"** until the first tap. On iPhone, Safari 17+
+  plays it even with the silent switch on.
+  **Maintenance → Show tools → Alarm sound on this device** picks **Siren** (built-in two-tone) or **Voice recording**
+  (`web/frontend/public/sounds/alarm-recording.mp3`, its quiet start and end skipped so the loop repeats quickly).
+  The choice is saved in this browser (`localStorage` key `tripwire:sound`); picking one plays it once, and
+  **Test sound** checks the volume before the demo. If the recording cannot load, the siren plays instead.
+  To use another recording, replace that mp3 (keep it short, a few seconds).
 - **Vibration** on Android (iPhone browsers cannot vibrate).
 - The **tab title blinks** `⚠ ALARM — Tripwire`.
 - The **screen stays on** while the page is visible (Wake Lock), so the phone does not lock mid-demo.
